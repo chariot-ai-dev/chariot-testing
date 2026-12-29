@@ -106,6 +106,14 @@ def match(found, targets, max_dist=1.0):
         d[i], d[:, j] = np.inf, np.inf
 
 
+def score(found, targets, max_dist=1.0):
+    """Recall and precision from the SAME one-to-one pairs. A second box on a target that is already explained is
+    unmatched: it lowers precision, like a box on nothing. Unmatched is not proof of a ghost: it may be a duplicate,
+    a moving object or a thing the truth does not list."""
+    m = match(found, targets, max_dist)
+    return dict(pairs=m, recall=rate(len(m), len(targets)), precision=rate(len(m), len(found)))
+
+
 def rate(hits, n, z=1.96):
     """Hits, count, ratio and its 95 % Wilson interval. With n = 0 the ratio is None, not 0."""
     if n == 0:

@@ -92,6 +92,22 @@ class Score(unittest.TestCase):
         self.assertAlmostEqual(r["high"], 0.379, places=3)
 
 
+class RecallAndPrecision(unittest.TestCase):
+    def test_a_duplicate_box_costs_precision(self):
+        """regression: runs/2026-12-29-percept-336879b-side-hull-baseline.md counted both boxes as right (1.0)"""
+        r = T.score([(0.0, 0.1), (0.0, -0.2)], [dict(x=0.0, y=0.0)])
+        self.assertEqual((r["recall"]["ratio"], r["precision"]["ratio"]), (1.0, 0.5))
+
+    def test_a_box_near_two_targets_explains_one(self):
+        r = T.score([(0.0, 0.0)], [dict(x=0.3, y=0.0), dict(x=-0.4, y=0.0)])
+        self.assertEqual((r["recall"]["ratio"], r["precision"]["ratio"]), (0.5, 1.0))
+
+    def test_nothing_found_has_no_precision(self):
+        r = T.score([], [dict(x=0.0, y=0.0)])
+        self.assertEqual(r["recall"]["ratio"], 0.0)
+        self.assertIsNone(r["precision"]["ratio"])
+
+
 class Frames(unittest.TestCase):
     def test_carla_is_mirrored(self):
         x, y, yaw = T.from_carla(1.0, 2.0, 90.0)
