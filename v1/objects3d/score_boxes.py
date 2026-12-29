@@ -60,6 +60,8 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0), carry=None):
         k = of.get(j)
         if o["pair"]:
             r["pair_two"], r["pair_one"] = all(p in of for p in pair), as_one is not None
+            r["pair_first"] = j == pair[0]                                 # the stricter count: one row per pair, each box on its own object
+            r["pair_strict"] = r["pair_two"] and all(S.polygon_gap(S.footprint(_to(believed[at[p] if carry is None else carry], path[at[p] if carry is None else carry], boxes[of[p]])), F[p]) == 0.0 for p in pair)
             if as_one is not None:
                 k = as_one
                 r["truth_near"] = min(float(S.point_to_polygon(path[i, :2], F[p])[0]) for p in pair)
@@ -75,7 +77,7 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0), carry=None):
             r["centre_error"] = float(np.hypot(*e))
             if boxes[k].get("contact"):
                 r["contact_error"] = float(S.point_to_polygon(path[i, :2], S.footprint(_to(believed[c0], path[c0], boxes[k]["contact"])))[0]) - r["truth_near"]
-            if boxes[k].get("cov") is not None and as_one is None:
+            if boxes[k].get("cov") is not None and not (o["pair"] and as_one is not None):
                 d = path[c0, 2] - believed[c0][2]
                 c, s = math.cos(d), math.sin(d)
                 H = np.array([[c, -s], [s, c]])
@@ -85,6 +87,9 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0), carry=None):
                 e = np.array([boxes[k]["x"] - o["x"], boxes[k]["y"] - o["y"]])
                 r["nees2_map"] = float(e @ np.linalg.solve(P, e))
                 r["map_error"] = float(np.hypot(*e))
+        r["with_merged_pair"] = as_one is not None
+        if o["pair"] and as_one is not None:                               # one box for both must also reach the nearer one's near edge
+            r["pair_strict"] = r["near_error"] <= 0.10
         rows.append(r)
     return rows, len(boxes) - len(used)
 
@@ -97,12 +102,14 @@ def summary(rows, extra, min_bearing=20.0):
     e = np.array([r["near_error"] for r in m])
     pairs = [r for r in el if r["pair"]]
     must = [r for r in rows if r["frames4"] > 5]
-    n2 = [r["nees2"] for r in m if "nees2" in r]
+    n2 = [r["nees2"] for r in m if "nees2" in r and not r.get("with_merged_pair")]    # as in the first three records: without scenes with a merged pair
+    na = [r["nees2"] for r in m if "nees2" in r]
+    strict = [r["pair_strict"] for r in pairs if r.get("pair_first")]
     return dict(objects=len(rows), eligible=len(el), matched=len(m), extra_boxes=extra,
                 near_too_far=share(e > 0.10), near_within_20cm=share(np.abs(e) <= 0.20), near_median=float(np.median(e)) if len(e) else None,
                 centre_median=float(np.median([r["centre_error"] for r in m])) if m else None,
                 pair_ok=share([r["pair_two"] or r["pair_one"] for r in pairs]), pair_two=share([r["pair_two"] for r in pairs]),
-                in_ellipse=share(np.array(n2) <= 5.991), in_ellipse_map=share(np.array([r["nees2_map"] for r in m if "nees2_map" in r]) <= 5.991), n_ellipse=len(n2), no_box=share([not r["found"] for r in must]), n_must=len(must))
+                in_ellipse=share(np.array(n2) <= 5.991), in_ellipse_map=share(np.array([r["nees2_map"] for r in m if "nees2_map" in r]) <= 5.991), n_ellipse=len(n2), in_ellipse_all=share(np.array(na) <= 5.991), n_ellipse_all=len(na), pair_strict=share(strict), n_pair_strict=len(strict), no_box=share([not r["found"] for r in must]), n_must=len(must))
 
 
 BARS = dict(near_too_far=(0.0, 0.05), near_within_20cm=(0.90, 1.0), pair_ok=(0.95, 1.0), in_ellipse=(0.90, 0.98), no_box=(0.0, 0.05))
