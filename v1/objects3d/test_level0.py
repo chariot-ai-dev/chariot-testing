@@ -87,5 +87,36 @@ class Scoring(unittest.TestCase):
         self.assertAlmostEqual(r[0]["nees2"], 0.0025 / 0.0026)
 
 
+class Early(unittest.TestCase):
+    def test_a_box_reported_early_is_judged_at_the_closest_approach(self):
+        now = PATH + [0.0, 0.0, 0.0]
+        now[10:] = now[10:] + [0.0, 0.3, 0.0]                               # odometry jumps after the box was reported at frame 5
+        r, _ = B.score(dict(path=PATH, objects=[BOX]), SEEN, [dict(BOX)], now, carry=5)
+        self.assertAlmostEqual(r[0]["near_error"], 0.0)
+        self.assertEqual(r[0]["closest"], 13)
+
+    def test_a_stray_box_is_told_from_none(self):
+        for x, stray in ((4.2, True), (5.0, False)):
+            r, _ = B.score(dict(path=PATH, objects=[dict(BOX, l=0.2)]), SEEN, [dict(BOX, x=x, l=0.2)], PATH)
+            self.assertEqual((r[0]["found"], r[0]["stray"]), (False, stray))
+
+    def test_the_contact_box_is_scored_beside_the_fit(self):
+        r, _ = B.score(dict(path=PATH, objects=[BOX]), SEEN, [dict(BOX, contact=dict(BOX, y=1.9))], PATH)
+        self.assertAlmostEqual(r[0]["contact_error"], -0.1)
+
+
+class Budgets(unittest.TestCase):
+    F = type("F", (), dict(NO_BUDGET=dict(heading=0.0, mount_yaw=0.0, mount_xy=0.0, pitch=0.0, time=0.0)))
+
+    def test_case_and_fixed(self):
+        a = L.budget_of("case", dict(mount=1.0, mount_cm=0.0), self.F)
+        self.assertEqual((a["mount_xy"], a["heading"], round(math.degrees(a["mount_yaw"]), 6)), (0.0, 0.0, 1.0))
+        b = L.budget_of("half", dict(mount=1.0), self.F)
+        self.assertAlmostEqual(b["mount_xy"], 0.01)
+        self.assertAlmostEqual(math.degrees(b["heading"]) * 5, 0.5)
+        self.assertAlmostEqual(b["time"], 0.025)
+        self.assertFalse(any(L.budget_of("none", {}, self.F)[k] for k in self.F.NO_BUDGET))
+
+
 if __name__ == "__main__":
     unittest.main()

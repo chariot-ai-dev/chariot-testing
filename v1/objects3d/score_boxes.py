@@ -29,8 +29,10 @@ def covers(box, objs, margin=0.10, share=0.8):
     return True
 
 
-def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0)):
-    """pose_sd: the noise of one pose the method states (m per axis, rad). A box is judged in the chair's frame, through one pose, so that
+def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0), carry=None):
+    """carry: the frame at which the boxes were reported and through whose pose they are carried (default: each object's closest approach).
+    The near surface is always measured from where the chair is at the closest approach. A box may bring 'contact', a second box of the same
+    object, and 'cov_at', {frame: covariance of the centre for a chair at that frame}. pose_sd: the noise of one pose the method states (m per axis, rad). A box is judged in the chair's frame, through one pose, so that
     noise is added to the box's covariance; nees2_map leaves it out and compares in the odometry frame. seen: {id: dict(frames, frames4, bearing_deg)}; believed: the poses the method used. -> one row per object, extra boxes"""
     path, objs, rows = scene["path"], scene["objects"], []
     F = [S.footprint(o) for o in objs]
@@ -38,7 +40,7 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0)):
     cand = []
     for j, (o, f, i) in enumerate(zip(objs, F, at)):
         for k, b in enumerate(boxes):
-            q = _to(believed[i], path[i], b)
+            q = _to(believed[i if carry is None else carry], path[i if carry is None else carry], b)
             gap = S.polygon_gap(S.footprint(q), f)
             if gap <= 0.5:
                 cand.append((math.hypot(q["x"] - o["x"], q["y"] - o["y"]), j, k))
@@ -50,7 +52,8 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0)):
             used.add(k)
     if pair and sum(j in of for j in pair) < 2:                            # one box for both?
         for k in [of[j] for j in pair if j in of]:
-            if covers(_to(believed[at[pair[0]]], path[at[pair[0]]], boxes[k]), [objs[j] for j in pair]):
+            c0 = at[pair[0]] if carry is None else carry
+            if covers(_to(believed[c0], path[c0], boxes[k]), [objs[j] for j in pair]):
                 as_one = k
     for j, (o, f, i) in enumerate(zip(objs, F, at)):
         r = dict(id=o["id"], kind=o["kind"], pair=o["pair"], truth_near=float(S.point_to_polygon(path[i, :2], f)[0]), **seen.get(o["id"], dict(frames=0, frames4=0, bearing_deg=0.0)))
@@ -60,18 +63,24 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0)):
             if as_one is not None:
                 k = as_one
                 r["truth_near"] = min(float(S.point_to_polygon(path[i, :2], F[p])[0]) for p in pair)
-        r["found"] = k is not None
-        if k is not None:
-            q = _to(believed[i], path[i], boxes[k])
+        r["found"], r["closest"], r["box"] = k is not None, i, k
+        c0 = i if carry is None else carry
+        if k is None:
+            away = [math.hypot(q["x"] - o["x"], q["y"] - o["y"]) for q in (_to(believed[c0], path[c0], b) for m, b in enumerate(boxes) if m not in used)]
+            r["stray"] = bool(away) and min(away) <= 1.5
+        else:
+            q = _to(believed[c0], path[c0], boxes[k])
             r["near_error"] = float(S.point_to_polygon(path[i, :2], S.footprint(q))[0]) - r["truth_near"]
             e = np.array([q["x"] - o["x"], q["y"] - o["y"]])
             r["centre_error"] = float(np.hypot(*e))
+            if boxes[k].get("contact"):
+                r["contact_error"] = float(S.point_to_polygon(path[i, :2], S.footprint(_to(believed[c0], path[c0], boxes[k]["contact"])))[0]) - r["truth_near"]
             if boxes[k].get("cov") is not None and as_one is None:
-                d = path[i, 2] - believed[i][2]
+                d = path[c0, 2] - believed[c0][2]
                 c, s = math.cos(d), math.sin(d)
                 H = np.array([[c, -s], [s, c]])
-                P = np.asarray(boxes[k]["cov"])[:2, :2]
-                a = np.array([-(q["y"] - path[i, 1]), q["x"] - path[i, 0]])
+                P = np.asarray(boxes[k].get("cov_at", {}).get(c0, boxes[k]["cov"]))[:2, :2]
+                a = np.array([-(q["y"] - path[c0, 1]), q["x"] - path[c0, 0]])
                 r["nees2"] = float(e @ np.linalg.solve(H @ P @ H.T + np.eye(2) * pose_sd[0] ** 2 + np.outer(a, a) * pose_sd[1] ** 2, e))
                 e = np.array([boxes[k]["x"] - o["x"], boxes[k]["y"] - o["y"]])
                 r["nees2_map"] = float(e @ np.linalg.solve(P, e))

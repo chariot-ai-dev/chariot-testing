@@ -29,7 +29,7 @@ def rig(name, path=os.path.join(HERE, "rigs.json")):
             x, y, z = d[name][where]
             s = d["side_views"][where]
             for yaw, pitch, w, h in ((d["yaw_deg"][where], d["pitch_deg"], n["w"], n["h"]), (s["yaw_deg"], s["pitch_deg"], s["w"], s["h"])):
-                out.append(dict(pos=np.array([x, side * y, z]), R=rot(side * math.radians(yaw), math.radians(pitch)), f=n["f"], w=w, h=h))
+                out.append(dict(pos=np.array([x, side * y, z]), R=rot(side * math.radians(yaw), math.radians(pitch)), f=n["f"], w=w, h=h, cam=f"{where}{side}"))
     return out
 
 

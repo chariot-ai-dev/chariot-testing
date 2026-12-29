@@ -29,4 +29,11 @@ geometry, not its use on real images: shapes are ideal, the ground is flat, and 
 
 Cases: `noise` = masks about 1 px, poses 2 cm and 0.5 deg, new in every frame. All others add to it: `heading1` 1 deg per 5 m, `mount` each camera 1 deg and
 2 cm off, `pitch` 1 deg, `time50` 50 ms, `all` = these four, `missing` 20 % of the masks, `merge30` / `merge100` the pair as one mask in 30 % / all of the frames.
-`--scale` multiplies a constant error.
+`--scale` multiplies a constant error. `mount_yaw` and `mount_xy` are the two parts of `mount` alone.
+
+- `--early`: also judges the box as it stood 1 s and 2 s before the closest approach, by its distance from where the chair will then be closest. An object the
+  pass had shown for fewer than 5 frames by then cannot have a box: `pass_too_young`.
+- `--budget`: the constant errors the method is told of. `none`; `case` = exactly the errors of the case; `full`, `half`, `quarter` = all four at that size, whatever
+  the case. Several may be given, separated by commas.
+- `near_reported` is the method's safe distance, `near_min` the nearer of fit and contact without a margin.
+- Seeds 100 to 199 are for the second reported run (early boxes and budgets).
