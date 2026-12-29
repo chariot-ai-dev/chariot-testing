@@ -25,3 +25,7 @@ System and profile verification: suites, gate traceability, run manifests.
 - Depends only on `chariot-contracts`, the pinned platform (Theia/Artheia), and libraries approved in `chariot/manifests/dependencies.yaml`. No production dependency on chariot-workbench, chariot-testing or chariot-learning.
 - System compositions live in the `chariot` master, not here.
 - No binaries, model weights, datasets or key material in Git: artefacts are referenced by id and hash.
+
+## Licence
+
+Apache-2.0 ([LICENSE](LICENSE)).
