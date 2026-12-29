@@ -1,0 +1,7 @@
+{"note": "camera positions x, y in base_link, z above the ground (m); yaw left +, pitch up + (deg). From chariot-device geometry v3 (nominal) and v4 (measured mount points, lens offset unknown and counted as zero). Side views: s-03e95497 step 1, without margin.",
+ "pitch_deg": -15.0,
+ "network_view": {"w": 384, "h": 288, "f": 161.107},
+ "side_views": {"front": {"w": 40, "h": 68, "yaw_deg": 80, "pitch_deg": -10}, "rear": {"w": 38, "h": 74, "yaw_deg": 84, "pitch_deg": -14}},
+ "v3": {"front": [0.360, 0.280, 0.750], "rear": [0.050, 0.240, 0.950]},
+ "v4": {"front": [0.425, 0.290, 0.659], "rear": [-0.005, 0.210, 0.859]},
+ "yaw_deg": {"front": 25.0, "rear": 140.0}}
