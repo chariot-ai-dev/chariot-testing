@@ -20,6 +20,7 @@ import score_boxes as B
 CASES = {
     "clean": dict(noise=0), "noise": {}, "heading05": dict(heading=0.5), "heading1": dict(heading=1.0), "mount": dict(mount=1.0),
     "pitch": dict(pitch=1.0), "time50": dict(dt=0.05), "all": dict(heading=1.0, mount=1.0, pitch=1.0, dt=0.05), "missing": dict(drop=0.2),
+    "roll": dict(roll=1.0), "yaw_all": dict(yaw_all=1.0), "all6": dict(heading=1.0, mount=1.0, pitch=1.0, dt=0.05, roll=1.0, yaw_all=1.0),
     "mount_yaw": dict(mount=1.0, mount_cm=0.0), "mount_xy": dict(mount=0.0, mount_cm=2.0),
     "merge30": dict(masks="merge30"), "merge100": dict(masks="merge100"),
     "everything": dict(heading=1.0, mount=1.0, pitch=1.0, dt=0.05, drop=0.2, masks="merge30")}
@@ -46,17 +47,22 @@ def believed_poses(path, seed, noise=1, heading=0.0, dt=0.0, **_):
     return p + n * noise
 
 
-def believed_views(views, seed, mount=0.0, pitch=0.0, mount_cm=None, **_):
-    """mount: each of the four cameras is off by that many degrees of yaw and twice as many cm (or mount_cm); pitch: all by the same angle"""
+def believed_views(views, seed, mount=0.0, pitch=0.0, mount_cm=None, roll=0.0, yaw_all=0.0, **_):
+    """mount: each of the four cameras is off by that many degrees of yaw and twice as many cm (or mount_cm); pitch, yaw_all: all by the same angle;
+    roll: each camera by that angle about its optical axis"""
     rng, out = np.random.default_rng([seed, 8]), []
     sign, cm = rng.choice([-1, 1]), 2.0 * mount if mount_cm is None else mount_cm
+    more = np.random.default_rng([seed, 10])                               # its own numbers, so that the older cases stay what they were
+    turn = more.choice([-1, 1]) * math.radians(yaw_all)
     for i in range(0, len(views), 2):                                      # the two views of one camera move together
-        a, b = rng.choice([-1, 1]) * math.radians(mount), rng.uniform(0, 2 * math.pi)
+        a, b = rng.choice([-1, 1]) * math.radians(mount) + turn, rng.uniform(0, 2 * math.pi)
+        g = more.choice([-1, 1]) * math.radians(roll)
+        Q = np.array([[1.0, 0, 0], [0, math.cos(g), -math.sin(g)], [0, math.sin(g), math.cos(g)]])
         for v in views[i:i + 2]:
             c, s = math.cos(a), math.sin(a)
             R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]]) @ v["R"]
             yaw, pit = math.atan2(R[1, 0], R[0, 0]), math.asin(np.clip(R[2, 0], -1, 1))
-            out.append(dict(v, R=S.rot(yaw, pit + sign * math.radians(pitch)), pos=v["pos"] + 0.01 * cm * np.array([math.cos(b), math.sin(b), 0])))
+            out.append(dict(v, R=S.rot(yaw, pit + sign * math.radians(pitch)) @ Q, pos=v["pos"] + 0.01 * cm * np.array([math.cos(b), math.sin(b), 0])))
     return out
 
 
@@ -98,10 +104,14 @@ class Hull:
         return out
 
 
+def cached(a, seed):
+    return os.path.join(a.cache, f"{a.rig}_{'ahead_' if a.ahead else ''}{seed}.pkl")
+
+
 def draw(a, F):
     views = S.rig(a.rig)
     for seed in seeds(a.seeds):
-        sc = S.make_scene(seed)
+        sc = S.make_scene_ahead(seed) if a.ahead else S.make_scene(seed)
         rng, path = np.random.default_rng([seed, 1]), sc["path"]
         pair, hull, poses = [o["id"] for o in sc["objects"] if o["pair"]], Hull(path), believed_poses(path, seed)
         out, px = dict(plain=[], merge30=[], merge100=[]), {o["id"]: np.zeros(len(path)) for o in sc["objects"]}
@@ -110,7 +120,8 @@ def draw(a, F):
             row = {k: [] for k in out}
             for v in views:
                 lab = S.draw(v, pose, sc["objects"], rng, 1.0)
-                hull.add(lab, v, poses[i])
+                if not a.ahead:
+                    hull.add(lab, v, poses[i])
                 for j in px:
                     px[j][i] += (lab == j).sum()
                 for k in out:
@@ -124,23 +135,24 @@ def draw(a, F):
             b = np.unwrap(np.arctan2(o["y"] - path[f, 1], o["x"] - path[f, 0]) - 0) if len(f) else np.zeros(1)
             d = S.point_to_polygon(path[:, :2], S.footprint(o))
             seen[o["id"]] = dict(frames=len(f), frames4=int((d[f] < 4).sum()), bearing_deg=float(np.degrees(np.ptp(b))))
-        with open(os.path.join(a.cache, f"{a.rig}_{seed}.pkl"), "wb") as fh:
+        with open(cached(a, seed), "wb") as fh:
             pickle.dump(dict(scene=sc, seen=seen, masks=out, hull=hull.boxes()), fh)
 
 
-BUDGETS = {"full": 1.0, "half": 0.5, "quarter": 0.25}
+BUDGETS = {"full": ("all", 1.0), "half": ("all", 0.5), "quarter": ("all", 0.25), "half6": ("all6", 0.5)}
 
 
 def budget_of(name, case, F):
     """the error budget given to the fit: 'none'; 'case', the case's own errors at their size and nothing else; or 'full', 'half', 'quarter':
-    all errors of the case 'all' at that size, whatever errors there are (the chair does not know which it has)"""
+    all errors of the case 'all' at that size, whatever errors there are (the chair does not know which it has); 'half6': the same of the case 'all6'"""
     if name == "none":
         return dict(F.NO_BUDGET, fps=S.FPS)
     if name in BUDGETS:
-        case = {k: v * BUDGETS[name] for k, v in CASES["all"].items()}
+        case = {k: v * BUDGETS[name][1] for k, v in CASES[BUDGETS[name][0]].items()}
     cm = case.get("mount_cm", 2.0 * case.get("mount", 0.0))
     return dict(heading=math.radians(case.get("heading", 0.0)) / 5.0, mount_yaw=math.radians(case.get("mount", 0.0)), mount_xy=0.01 * cm,
-                pitch=math.radians(case.get("pitch", 0.0)), time=case.get("dt", 0.0), fps=S.FPS)
+                pitch=math.radians(case.get("pitch", 0.0)), time=case.get("dt", 0.0),
+                roll=math.radians(case.get("roll", 0.0)), yaw_all=math.radians(case.get("yaw_all", 0.0)), fps=S.FPS)
 
 
 def judged(d, boxes, now, T, F, budgets, k, carry=None):
@@ -149,7 +161,7 @@ def judged(d, boxes, now, T, F, budgets, k, carry=None):
     rows, extra = judged_one(d, boxes, now, T, F, budgets[names[0]], k, carry)
     for n in names[1:]:
         for r, q in zip(rows, judged_one(d, boxes, now, T, F, budgets[n], k, carry)[0]):
-            r.setdefault("alt", {})[n] = {x: q[x] for x in ("near_reported", "near_sd", "differ", "nees2") if x in q}
+            r.setdefault("alt", {})[n] = {x: q[x] for x in ("near_reported", "near_sd", "nees2", "nees2_map") if x in q}
     return rows, extra
 
 
@@ -174,8 +186,8 @@ def judged_one(d, boxes, now, T, F, budget, k, carry=None):
             dx, dy, a = *(path[r["closest"], :2] - t[:2]), m[2] - t[2]
             p = m[:2] + [math.cos(a) * dx - math.sin(a) * dy, math.sin(a) * dx + math.cos(a) * dy]
             q = F.near_surface(boxes[r["box"]], boxes[r["box"]]["contact"], p, T.poses, min(c, len(T.poses) - 1), budget, k)
-            r.update(near_reported=q["near"] - r["truth_near"], near_min=(min(q["fit"], q["contact"]) if q["contact"] is not None else q["fit"]) - r["truth_near"],
-                     near_sd=q["sd"], differ=bool(q["differ"]), poor=bool(boxes[r["box"]]["poor"]))
+            r.update(near_reported=q["near"] - r["truth_near"], near_min=min(q[x] for x in ("fit_not_for_clearance", "contact") if q[x] is not None) - r["truth_near"],
+                     near_sd=q["fit_sd"], poor=bool(boxes[r["box"]]["poor"]))
     return rows, extra
 
 
@@ -184,7 +196,7 @@ def run(a, F):
     budget = {n: budget_of(n, case, F) for n in a.budget.split(",")}
     views, rows, extra, stats = S.rig(a.rig), {k: [] for k in ("fit", "contact", "hull", "early1", "early2")}, dict(fit=0, contact=0, hull=0, early1=0, early2=0), dict(swaps=0, masks=0, wrong=0, unassigned=0, merged=0, s=0.0, object_frames=0, tracks=0)
     for seed in seeds(a.seeds):
-        with open(os.path.join(a.cache, f"{a.rig}_{seed}.pkl"), "rb") as fh:
+        with open(cached(a, seed), "rb") as fh:
             d = pickle.load(fh)
         path, rng = d["scene"]["path"], np.random.default_rng([seed, 9])
         poses, V = believed_poses(path, seed, **case), believed_views(views, seed, **case)
@@ -225,7 +237,7 @@ def run(a, F):
                 r, e = B.score(d["scene"], d["seen"], bx, now)
                 rows[name] += [dict(x, seed=seed) for x in r]
                 extra[name] += e
-    return dict(case=a.case, scale=a.scale, rig=a.rig, budget=a.budget, k=a.k, rows=rows, extra=extra, stats=stats)
+    return dict(ahead=a.ahead, case=a.case, scale=a.scale, rig=a.rig, budget=a.budget, k=a.k, rows=rows, extra=extra, stats=stats)
 
 
 def seeds(s):
@@ -239,33 +251,35 @@ def early_frames(r, back):
 
 
 def safe(rows, min_bearing=20.0, alt=None):
-    """the reported distance in its three forms: the fit, the nearer of fit and contact, and with the margin; and the flag"""
+    """the reported distance in its three forms: the fit, the nearer of fit and contact, and with the margin"""
     m = [dict(r, **r["alt"][alt]) if alt else r for r in rows if r["bearing_deg"] >= min_bearing and r["found"]]
     if not m:
         return dict(n=0)
-    n2 = [r["nees2"] for r in m if "nees2" in r]
-    out = dict(n=len(m), in_ellipse=round(float(np.mean(np.array(n2) <= 5.991)), 3) if n2 else None, eligible=sum(r["bearing_deg"] >= min_bearing for r in rows))
+    n2, nm = ([r[x] for r in m if x in r] for x in ("nees2", "nees2_map"))
+    out = dict(n=len(m), in_ellipse_map=round(float(np.mean(np.array(nm) <= 5.991)), 3) if nm else None, in_ellipse=round(float(np.mean(np.array(n2) <= 5.991)), 3) if n2 else None, eligible=sum(r["bearing_deg"] >= min_bearing for r in rows))
     for k in ("near_error", "contact_error", "near_min", "near_reported"):
         e = np.array([r[k] for r in m if k in r])
         out[k] = dict(too_far=round(float((e > 0.10).mean()), 3), within_20cm=round(float((np.abs(e) <= 0.20).mean()), 3), median=round(float(np.median(e)), 3))
-    far = [r for r in m if r["near_error"] > 0.10]
-    out.update(differ=round(float(np.mean([r["differ"] for r in m])), 3), differ_when_too_far=round(float(np.mean([r["differ"] for r in far])), 3) if far else None,
-               beyond_2sd=round(float(np.mean([r["near_error"] > 2 * r["near_sd"] for r in m])), 3))
+    out.update(beyond_2sd=round(float(np.mean([r["near_error"] > 2 * r["near_sd"] for r in m])), 3))
     return out
 
 
 def report(r):
-    out = dict(case=r["case"], scale=r["scale"], rig=r["rig"], budget=r.get("budget", "none"), k=r.get("k", 0), ms_per_object_frame=round(1e3 * r["stats"]["s"] / max(r["stats"]["object_frames"], 1), 2), **{k: r["stats"][k] for k in ("masks", "swaps", "wrong", "unassigned", "merged")})
+    ahead = r.get("ahead", False)                                          # there only the object ahead is judged, whatever its bearing did
+    least = 0.0 if ahead else 20.0
+    out = dict(ahead=ahead, case=r["case"], scale=r["scale"], rig=r["rig"], budget=r.get("budget", "none"), k=r.get("k", 0), ms_per_object_frame=round(1e3 * r["stats"]["s"] / max(r["stats"]["object_frames"], 1), 2), **{k: r["stats"][k] for k in ("masks", "swaps", "wrong", "unassigned", "merged")})
     for k, v in r["rows"].items():
+        if ahead:
+            v = [x for x in v if x["ahead"] and x["frames"] > 5]
         if v:
-            s = B.summary(v, r["extra"][k])
+            s = B.summary(v, r["extra"][k], least)
             out[k] = dict({x: round(y, 3) if isinstance(y, float) else y for x, y in s.items()}, passes=B.passes(s))
             lost = [x for x in v if not x["found"]]
             out[k].update(without_box=len(lost), stray_within_150cm=sum(x["stray"] for x in lost))
             if k in ("fit", "early1", "early2"):
-                out[k]["safe"] = safe(v)
+                out[k]["safe"] = safe(v, least)
                 for n in v[0].get("alt", {}) or next((x["alt"] for x in v if "alt" in x), {}):
-                    out[k]["safe:" + n] = safe(v, alt=n)
+                    out[k]["safe:" + n] = safe(v, least, alt=n)
                 if k != "fit":                                             # the pass had just begun: no method could have a box yet
                     out[k]["pass_too_young"] = sum(early_frames(x, int(k[-1])) < 5 for x in lost)
     return out
@@ -277,7 +291,7 @@ def joined(files):
     for f in files:
         with open(f) as fh:
             d = json.load(fh)
-        r = out.setdefault((d["rig"], d["case"], d["scale"], d.get("budget", "none"), d.get("k", 0)), d)
+        r = out.setdefault((d.get("ahead", False), d["rig"], d["case"], d["scale"], d.get("budget", "none"), d.get("k", 0)), d)
         if r is not d:
             for k in r["rows"]:
                 r["rows"][k] += d["rows"][k]
@@ -298,7 +312,7 @@ if __name__ == "__main__":
     ap.add_argument("what", choices=["draw", "run"])
     ap.add_argument("--fit", required=True); ap.add_argument("--rig", default="v4"); ap.add_argument("--seeds", required=True); ap.add_argument("--cache", required=True)
     ap.add_argument("--case", default="noise", choices=list(CASES)); ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--out", default="")
-    ap.add_argument("--budget", default="none"); ap.add_argument("--k", type=float, default=1.0); ap.add_argument("--early", action="store_true")
+    ap.add_argument("--budget", default="none"); ap.add_argument("--k", type=float, default=1.0); ap.add_argument("--early", action="store_true"); ap.add_argument("--ahead", action="store_true")
     a = ap.parse_args()
     sys.path.insert(0, a.fit)
     import side_objects as F

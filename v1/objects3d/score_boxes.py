@@ -56,7 +56,7 @@ def score(scene, seen, boxes, believed, pose_sd=(0.0, 0.0), carry=None):
             if covers(_to(believed[c0], path[c0], boxes[k]), [objs[j] for j in pair]):
                 as_one = k
     for j, (o, f, i) in enumerate(zip(objs, F, at)):
-        r = dict(id=o["id"], kind=o["kind"], pair=o["pair"], truth_near=float(S.point_to_polygon(path[i, :2], f)[0]), **seen.get(o["id"], dict(frames=0, frames4=0, bearing_deg=0.0)))
+        r = dict(id=o["id"], ahead=o.get("ahead", False), kind=o["kind"], pair=o["pair"], truth_near=float(S.point_to_polygon(path[i, :2], f)[0]), **seen.get(o["id"], dict(frames=0, frames4=0, bearing_deg=0.0)))
         k = of.get(j)
         if o["pair"]:
             r["pair_two"], r["pair_one"] = all(p in of for p in pair), as_one is not None

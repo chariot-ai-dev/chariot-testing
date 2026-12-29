@@ -105,8 +105,58 @@ class Early(unittest.TestCase):
         self.assertAlmostEqual(r[0]["contact_error"], -0.1)
 
 
+class Ahead(unittest.TestCase):
+    def test_the_chair_stops_before_the_object(self):
+        for seed in range(1000, 1020):
+            sc = S.make_scene_ahead(seed)
+            o, (x, y, a) = sc["objects"][0], sc["path"][-1]
+            d = S.point_to_polygon(sc["path"][:, :2], S.footprint(o))
+            self.assertEqual(d.argmin(), len(d) - 1)
+            self.assertTrue(1.0 - 1e-6 <= d[-1] <= 1.5 + 1e-6)
+            self.assertLessEqual(abs(-math.sin(a) * (o["x"] - x) + math.cos(a) * (o["y"] - y)), 0.4 + 1e-9)
+            self.assertGreater(math.cos(a) * (o["x"] - x) + math.sin(a) * (o["y"] - y), 0.9)
+            self.assertEqual([q["ahead"] for q in sc["objects"]], [True] + [False] * (len(sc["objects"]) - 1))
+
+    def test_only_the_object_ahead_is_reported_whatever_its_bearing(self):
+        row = dict(found=True, near_error=0.0, contact_error=0.0, centre_error=0.0, frames=30, frames4=20, bearing_deg=2.0, pair=0, closest=40, near_min=0.0, near_reported=0.0, near_sd=0.1, stray=False)
+        rows = [dict(row, id=1, ahead=True), dict(row, id=2, ahead=False, near_error=9.0, bearing_deg=90.0)]
+        r = L.report(dict(ahead=True, case="noise", scale=1.0, rig="v4", rows=dict(fit=rows), extra=dict(fit=0), stats=dict(s=0.0, object_frames=1, masks=1, swaps=0, wrong=0, unassigned=0, merged=0)))
+        self.assertEqual((r["fit"]["eligible"], r["fit"]["near_too_far"], r["fit"]["safe"]["n"]), (1, 0.0, 1))
+
+
+class MoreMounts(unittest.TestCase):
+    def test_common_yaw_turns_all_cameras_the_same_way(self):
+        v = S.rig("v4")
+        b = L.believed_views(v, 3, yaw_all=1.0)
+        turn = [math.degrees(math.atan2(*(p["R"] @ q["R"].T)[[1, 0], [0, 0]])) for p, q in zip(b, v)]
+        np.testing.assert_allclose(turn, [turn[0]] * len(v), atol=1e-9)
+        self.assertAlmostEqual(abs(turn[0]), 1.0)
+
+    def test_roll_keeps_the_optical_axis_and_the_two_views_of_a_camera_together(self):
+        v = S.rig("v4")
+        b = L.believed_views(v, 3, roll=1.0)
+        for i, (p, q) in enumerate(zip(b, v)):
+            np.testing.assert_allclose(p["R"][:, 0], q["R"][:, 0], atol=1e-12)
+            np.testing.assert_allclose(p["pos"], q["pos"])
+            t = q["R"].T @ p["R"]
+            self.assertAlmostEqual(abs(math.degrees(math.atan2(t[2, 1], t[1, 1]))), 1.0)
+            if i % 2:
+                np.testing.assert_allclose(t, last, atol=1e-12)
+            last = t
+
+    def test_the_older_cases_did_not_change(self):
+        v = S.rig("v4")
+        for p, q in zip(L.believed_views(v, 5, mount=1.0, pitch=1.0), L.believed_views(v, 5, mount=1.0, pitch=1.0, roll=0.0, yaw_all=0.0)):
+            np.testing.assert_array_equal(p["R"], q["R"])
+
+
 class Budgets(unittest.TestCase):
-    F = type("F", (), dict(NO_BUDGET=dict(heading=0.0, mount_yaw=0.0, mount_xy=0.0, pitch=0.0, time=0.0)))
+    F = type("F", (), dict(NO_BUDGET=dict(heading=0.0, mount_yaw=0.0, mount_xy=0.0, pitch=0.0, time=0.0, roll=0.0, yaw_all=0.0)))
+
+    def test_all_six_at_half(self):
+        b = L.budget_of("half6", {}, self.F)
+        self.assertEqual([round(math.degrees(b[k]), 6) for k in ("mount_yaw", "pitch", "roll", "yaw_all")], [0.5] * 4)
+        self.assertEqual(L.budget_of("half", {}, self.F)["roll"], 0.0)
 
     def test_case_and_fixed(self):
         a = L.budget_of("case", dict(mount=1.0, mount_cm=0.0), self.F)

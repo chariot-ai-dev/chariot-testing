@@ -36,4 +36,6 @@ Cases: `noise` = masks about 1 px, poses 2 cm and 0.5 deg, new in every frame. A
 - `--budget`: the constant errors the method is told of. `none`; `case` = exactly the errors of the case; `full`, `half`, `quarter` = all four at that size, whatever
   the case. Several may be given, separated by commas.
 - `near_reported` is the method's safe distance, `near_min` the nearer of fit and contact without a margin.
-- Seeds 100 to 199 are for the second reported run (early boxes and budgets).
+- Seeds 100 to 199 are for the second reported run (early boxes and budgets), 200 to 499 for the third (objects ahead, roll, common yaw).
+- `--ahead` (for `draw` and `run`): the chair drives towards one object and stops 1.0 to 1.5 m before it. Only that object is reported, without the 20 deg bearing rule.
+- Cases `roll` (each camera about its optical axis), `yaw_all` (all cameras the same way) and `all6` (those two and the four of `all`). `--budget half6` states all six at half size.

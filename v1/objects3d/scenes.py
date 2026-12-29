@@ -111,6 +111,39 @@ def make_scene(seed):
     return dict(seed=seed, path=path, objects=objs)
 
 
+def make_scene_ahead(seed):
+    """The chair drives towards one object ('ahead') and stops 1.0 to 1.5 m before it; one or two others stand beside the path"""
+    rng = np.random.default_rng([seed, 2])
+    while True:
+        path = make_path(rng)
+        x, y, a = path[-1]
+        o = dict(make_object(rng), pair=0, ahead=True)
+        want, side = rng.uniform(1.0, 1.5), rng.uniform(-0.4, 0.4)
+
+        def put(d):
+            o.update(x=x + d * math.cos(a) - side * math.sin(a), y=y + d * math.sin(a) + side * math.cos(a))
+            return point_to_polygon(path[:, :2], footprint(o))
+        lo, hi = 0.0, 4.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if put(mid)[-1] < want else (lo, mid)
+        d = put(hi)
+        if abs(d[-1] - want) < 1e-6 and d.argmin() == len(path) - 1:
+            break
+    objs = [o]
+    for _ in range(rng.integers(1, 3)):
+        for _ in range(200):
+            q, i, s, r = dict(make_object(rng), pair=0, ahead=False), rng.integers(len(path)), rng.choice([-1, 1]), rng.uniform(1.0, 5.0)
+            q.update(x=path[i, 0] - s * r * math.sin(path[i, 2]), y=path[i, 1] + s * r * math.cos(path[i, 2]))
+            f = footprint(q)
+            if point_to_polygon(path[:, :2], f).min() >= 1.0 and all(polygon_gap(f, footprint(p)) > 0.3 for p in objs):
+                objs.append(q)
+                break
+    for i, q in enumerate(objs):
+        q["id"] = i + 1
+    return dict(seed=seed, path=path, objects=objs)
+
+
 def camera_in_world(view, pose):
     c, s = math.cos(pose[2]), math.sin(pose[2])
     H = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
