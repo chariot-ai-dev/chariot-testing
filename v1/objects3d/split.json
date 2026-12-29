@@ -1,0 +1,24 @@
+{
+  "note": "Fixed 2026-12-29 before any tuning of the side reconstruction. Whole towns are held out. The two car recordings of the held-out towns were already examined in the step 1 diagnosis, so they are listed under seen and are not held-out evidence.",
+  "tune": {
+    "towns": ["Town01", "Town03", "Town10HD"],
+    "recordings": {
+      "town01_v3_p1": "Town01", "town01_v3_p2": "Town01", "town01_v3_p3": "Town01",
+      "town03_v3_p1": "Town03", "town03_v3_p2": "Town03", "town03_v3_p3": "Town03",
+      "town10hd_v3_p1": "Town10HD", "town10hd_v3_p2": "Town10HD", "town10hd_v3_p3": "Town10HD",
+      "record_2026_1116_1029": "Town01"
+    }
+  },
+  "held_out": {
+    "towns": ["Town02", "Town05"],
+    "recordings": {
+      "town02_v3_nom": "Town02", "town02_v3_lo": "Town02", "town02_v3_hi": "Town02",
+      "town05_v3_p1": "Town05", "town05_v3_p2": "Town05", "town05_v3_p3": "Town05"
+    }
+  },
+  "learned_masks": {
+    "note": "The prototype chair student was trained on every *_v3_p? recording, Town05 included. For masks from it, only these are held out; with ground-truth masks the whole held_out list is.",
+    "held_out": ["town02_v3_nom", "town02_v3_lo", "town02_v3_hi"]
+  },
+  "seen": {"record_2026_1116_1058": "Town02", "record_2026_1116_1339": "Town05"}
+}
