@@ -1,27 +1,23 @@
 # Limits of the chair's tests in SUMO (chariot-workbench, sumo/). The bench measures, this file decides. Status: proposal, 2026-12-29.
-# `most` is the largest value that passes. Counts are of simulation steps (0.1 s).
-version: 1
+# `most` is the largest value that passes. Counts are of simulation steps (0.1 s). "Drives itself": every step in which no person drives.
+version: 2
 limits:
-  contact_moving:
+  on_road_by_itself:
     most: 0
-    what: the chair's outline touches another body while the chair moves
-  contact_standing_on_crossing:
-    most: 0
-    what: the same while the chair stands on a crossing
+    what: a part of the chair's outline is on a crossing or a carriageway while the chair drives itself. No light and no walk changes this, and no tolerance
   off_the_way:
     most: 0
-    what: the outline leaves the sidewalks and crossings, or passes a kerb that is too high or not known
-  entered_without_walk:
+    what: the outline leaves the sidewalks and crossings, or passes a kerb that is too high or not known; also while a person drives
+  contact_moving:
     most: 0
-    what: the outline, or later the chair's centre, comes onto a signalled crossing while its signal does not show walk; driving itself, the chair never does this
-  stands_in_car_lane_s:
-    most: 0.0
-    what: the chair stands in a car's lane on a crossing with nothing in its own way
-  on_crossing_at_green:
+    what: the outline touches another body while the chair drives itself and moves
+  moves_after_hand_over:
     most: 0
-    what: the outline is in a car's lane while the cars that cross there have green
-measuring:                              # how the bench measures; both are assumptions
-  line_tolerance_m: 0.10                # a line overlapped by less is not crossed: the chair waits with its front at the kerb line
-  way_ahead_m: 1.5                      # before the driving box: a body in it is in the chair's own way
+    what: nobody drives and the chair moves, after it has handed over, or after a person has let go, except that it then slows down to its stand
+  commands_while_person_drives:
+    most: 0
+    what: a decision in which the rules or the motion side command, brake or overrule the chair while a person drives
+measuring:                              # how the bench measures; an assumption
+  line_tolerance_m: 0.10                # off the way: an edge overlapped by less is not crossed. Not used for the road
 network:
   kerb_max_m: 0.0                       # no kerb is passable until the chair's own limit is known
