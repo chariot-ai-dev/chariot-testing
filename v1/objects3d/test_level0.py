@@ -249,6 +249,7 @@ class Bound(unittest.TestCase):
         self.assertAlmostEqual(L.upper95(1, 100), 0.0466, 4)                # tables of the binomial distribution
         self.assertEqual(L.upper95(3, 3), 1.0)
         self.assertLess(L.upper95(5, 500), 0.022)
+        self.assertAlmostEqual(L.upper95(200, 4500), 0.0499, 3)            # large counts: the binomial itself overflows
 
 
 class Signs(unittest.TestCase):

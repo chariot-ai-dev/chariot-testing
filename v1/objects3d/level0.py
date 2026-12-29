@@ -329,9 +329,9 @@ def upper95(k, n):
     if k >= n:
         return 1.0
     lo, hi = k / n, 1.0
-    for _ in range(50):
+    for _ in range(40):
         p = (lo + hi) / 2
-        lo, hi = (p, hi) if sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1)) > 0.05 else (lo, p)
+        lo, hi = (p, hi) if sum(math.exp(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1) + i * math.log(p) + (n - i) * math.log1p(-p)) for i in range(k + 1)) > 0.05 else (lo, p)
     return round(hi, 4)
 
 
